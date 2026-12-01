@@ -1,0 +1,1 @@
+Traces Monero's "run tests except core_tests" CI step, serial (before) and with `ctest --parallel` plus a 60 s RPC startup timeout (after). The workflow checks out monero-project/monero at a fixed commit.

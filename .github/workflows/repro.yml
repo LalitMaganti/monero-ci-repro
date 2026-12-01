@@ -1,0 +1,66 @@
+name: CI build waste repro (monero)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  MONERO_SHA: 29995d75bf83a67bc8831f8485ad3b98dde3bf7f
+jobs:
+  # As build.yml's test job (Ubuntu 24.04 container), with the test step traced.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [before, after]
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:24.04
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      options: --privileged
+    steps:
+    - name: install dependencies
+      run: |
+        apt update
+        apt -y install build-essential cmake libboost-all-dev libunbound-dev graphviz doxygen libunwind8-dev pkg-config libssl-dev libzmq3-dev libsodium-dev libhidapi-dev libusb-1.0-0-dev libprotobuf-dev protobuf-compiler ccache curl git python3-pip zstd
+        python3 -m pip install --break-system-packages requests psutil monotonic zmq deepdiff
+        git config --global --add safe.directory '*'
+    - name: install rust
+      run: |
+        curl -O https://static.rust-lang.org/rustup/archive/1.29.0/x86_64-unknown-linux-gnu/rustup-init
+        echo "4acc9acc76d5079515b46346a485974457b5a79893cfb01112423c89aeb5aa10 rustup-init" | sha256sum -c
+        chmod +x rustup-init
+        ./rustup-init -y --default-toolchain 1.93
+        echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+    - uses: actions/checkout@v4
+      with:
+        path: repro
+    - uses: actions/checkout@v4
+      with:
+        repository: monero-project/monero
+        ref: ${{ env.MONERO_SHA }}
+        path: monero
+        submodules: recursive
+    - name: Apply patches
+      if: matrix.variant == 'after'
+      working-directory: monero
+      run: git apply ../repro/patches/*.patch && git diff --stat
+    - name: create dummy disk drives for testing
+      working-directory: monero
+      run: tests/create_test_disks.sh >> $GITHUB_ENV
+    - name: Runner hardware
+      run: nproc; free -g | head -2; lscpu | grep -E 'Model name'
+    - name: build
+      working-directory: monero
+      run: |
+        cmake -S . -B build -D ARCH="default" -D BUILD_TESTS=ON -D BUILD_GUI_DEPS=ON -D ENABLE_FUZZ_TEST=ON -D CMAKE_BUILD_TYPE=Release -D ENABLE_FCMP_INTEGRATION=ON
+        cmake --build build --target all -j $(nproc)
+    - uses: LalitMaganti/buildprof@v0.3.0
+      env:
+        DNS_PUBLIC: tcp
+      with:
+        artifact-name: monero-tests-${{ matrix.variant }}-traced
+        command: |
+          cd monero
+          if [ "${{ matrix.variant }}" = after ]; then P="--parallel $(nproc)"; fi
+          ctest --test-dir build --output-on-failure $P -E core_tests

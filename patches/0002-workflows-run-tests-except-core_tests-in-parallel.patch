@@ -1,0 +1,32 @@
+From bf470248d0b9ea58f512665478a5fcdd200dfe6b Mon Sep 17 00:00:00 2001
+From: Lalit Maganti <lalitmaganti@gmail.com>
+Date: Fri, 6 Nov 2026 22:50:04 -0800
+Subject: [PATCH 2/2] workflows: run tests except core_tests in parallel
+
+The "run tests except core_tests" step runs its tests one at a time and
+takes about 30 minutes, of which functional_tests_rpc takes about 18.
+The other tests wait for it on otherwise idle cores.
+
+Run up to MAKE_JOB_COUNT tests at once (4 on GitHub's Linux runners).
+In 3 of 3 runs this passed and took the step from 1,775-2,080 s to
+1,172-1,345 s.
+---
+ .github/workflows/build.yml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index 30ee4d69..e7a67679 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -254,7 +254,7 @@ jobs:
+       - name: run tests except core_tests
+         env:
+           DNS_PUBLIC: tcp
+-        run: ctest --test-dir build --output-on-failure -E core_tests
++        run: ctest --test-dir build --output-on-failure --parallel ${{env.MAKE_JOB_COUNT}} -E core_tests
+       - name: use reduced slow-hash iterations for core_tests
+         if: github.event_name == 'pull_request'
+         env:
+-- 
+2.50.1 (Apple Git-155)
+
