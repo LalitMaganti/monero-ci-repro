@@ -1,6 +1,13 @@
 name: CI build waste repro (monero)
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        default: traced
+      variants:
+        default: '["before","after"]'
+      reps:
+        default: '[1]'
 permissions:
   contents: read
 env:
@@ -11,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [before, after]
+        variant: ${{ fromJSON(inputs.variants) }}
+        rep: ${{ fromJSON(inputs.reps) }}
     runs-on: ubuntu-latest
     container:
       image: ubuntu:24.04
@@ -55,11 +63,22 @@ jobs:
       run: |
         cmake -S . -B build -D ARCH="default" -D BUILD_TESTS=ON -D BUILD_GUI_DEPS=ON -D ENABLE_FUZZ_TEST=ON -D CMAKE_BUILD_TYPE=Release -D ENABLE_FCMP_INTEGRATION=ON
         cmake --build build --target all -j $(nproc)
+    - name: run tests except core_tests (untraced, timed)
+      if: inputs.mode == 'untraced'
+      working-directory: monero
+      env:
+        DNS_PUBLIC: tcp
+      run: |
+        if [ "${{ matrix.variant }}" = after ]; then P="--parallel $(nproc)"; fi
+        start=$(date +%s)
+        ctest --test-dir build --output-on-failure $P -E core_tests
+        echo "TEST_SECONDS=$(( $(date +%s) - start ))"
     - uses: LalitMaganti/buildprof@v0.3.0
+      if: inputs.mode == 'traced'
       env:
         DNS_PUBLIC: tcp
       with:
-        artifact-name: monero-tests-${{ matrix.variant }}-traced
+        artifact-name: monero-tests-${{ matrix.variant }}-${{ matrix.rep }}-traced
         command: |
           cd monero
           if [ "${{ matrix.variant }}" = after ]; then P="--parallel $(nproc)"; fi
